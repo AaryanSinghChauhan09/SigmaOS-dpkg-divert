@@ -42,8 +42,7 @@ impl Diversion {
 pub fn parse_db(text: &str) -> Result<Vec<Diversion>, String> {
     let mut out = Vec::new();
     let mut lines = text.lines();
-    loop {
-        let Some(original) = lines.next() else { break };
+    while let Some(original) = lines.next() {
         if original.is_empty() {
             continue;
         }

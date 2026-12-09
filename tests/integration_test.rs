@@ -7,10 +7,12 @@ fn sandbox(tag: &str) -> (PathBuf, DivertOptions) {
     let _ = fs::remove_dir_all(&dir);
     fs::create_dir_all(dir.join("adm")).unwrap();
     fs::create_dir_all(dir.join("inst")).unwrap();
-    let mut o = DivertOptions::default();
-    o.admindir = dir.join("adm");
-    o.instdir = Some(dir.join("inst"));
-    o.no_rename = true; // silence the default-change warning in tests
+    let o = DivertOptions {
+        admindir: dir.join("adm"),
+        instdir: Some(dir.join("inst")),
+        no_rename: true, // silence the default-change warning in tests
+        ..Default::default()
+    };
     (dir, o)
 }
 
