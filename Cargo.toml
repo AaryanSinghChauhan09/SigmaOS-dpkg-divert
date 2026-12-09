@@ -1,0 +1,14 @@
+[package]
+name = "sigmaos-dpkg-divert"
+version = "0.1.0"
+edition = "2021"
+license = "GPL-3.0-or-later"
+description = "dpkg-divert-compatible file diversion manager"
+
+[lib]
+name = "sigmaos_dpkg_divert"
+path = "src/lib.rs"
+
+[[bin]]
+name = "dpkg-divert"
+path = "src/main.rs"
