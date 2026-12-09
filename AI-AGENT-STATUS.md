@@ -8,10 +8,10 @@ state. Regenerate rather than hand-editing; per-repo truth lives in
 
 - **Component:** SigmaOS-dpkg-divert
 - **Description:** dpkg-divert-compatible binary control file generator
-- **Implementation:** Rust crate — 2 source file(s), ~1128 LOC
+- **Implementation:** Rust crate — 2 source file(s), ~1631 LOC
 - **Language:** rust · **Maturity:** Implemented
 - **Tests:** `tests/` present · **CI workflows:** 0
-- **Last commit:** docs: refresh AI-AGENT-STATUS.md (generated status, connections, agent rules) (2026-12-09)
+- **Last commit:** Rewrite dpkg-divert for byte-level fidelity to real 1.22.6 (2026-12-09)
 - **Working tree:** 1 uncommitted change(s)
 
 ## Connection status
