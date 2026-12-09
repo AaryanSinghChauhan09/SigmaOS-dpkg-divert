@@ -26,5 +26,11 @@ cargo fmt --check
   listpackage/truename, --package/--local/--divert/--rename/--test/
   --quiet, --admindir/--instdir/--root (parse-order admin-dir reset),
   atomic `diversions-new`+rename writes, glob --list patterns.
-- Differential-verified against real dpkg-divert 1.22.x: messages,
-  clash/mismatch errors, exit codes, DB bytes, and rename file ops.
+- Differential-verified against real dpkg-divert 1.22.6 (85-case harness:
+  stdout/stderr/rc/DB bytes/fs state): messages, clash/mismatch errors,
+  exit codes, DB bytes, fsys-hash list/write order, rename file ops,
+  option-parser semantics, env vars. Known divergence: real 1.22.6
+  segfaults adding a path already self-paired in the DB (upstream NULL
+  deref in diversion_describe); we report a clean clash error instead.
+  Package-status checks (Essential/owned-by-self/shared) are not
+  implemented — they need the dpkg status DB.

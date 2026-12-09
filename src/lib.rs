@@ -2,7 +2,7 @@
 //!
 //! Manages the diversions database (`<admindir>/diversions`, default
 //! `/var/lib/dpkg/diversions`) in dpkg's 3-line-per-entry format:
-//! `<divert-to>\n<original>\n<package-or-:>\n`.
+//! `<original>\n<divert-to>\n<package-or-:>\n`.
 //!
 //! Commands: add (default), --remove, --list [glob], --listpackage,
 //! --truename. Options: --package, --local, --divert, --rename,
@@ -392,20 +392,97 @@ pub fn effective_rename(o: &DivertOptions) -> bool {
     o.rename && !o.no_rename
 }
 
-/// Resolve the filesystem path for stat/rename operations: the fsys dir
-/// (instdir/--root) prefixes the absolute filename.
-fn fs_path(opts: &DivertOptions, path: &str) -> PathBuf {
-    // instdir > $DPKG_ROOT > "" (real root), mirroring the C tool.
-    let root = opts
-        .instdir
-        .clone()
-        .or_else(|| std::env::var("DPKG_ROOT").ok())
-        .unwrap_or_default();
-    if root.is_empty() {
-        PathBuf::from(path)
-    } else {
-        PathBuf::from(root).join(path.trim_start_matches('/'))
+/// `path_canonicalize`: lexical canonicalization — collapse duplicate
+/// separators, resolve "." and ".." (a ".." past the root/start is
+/// dropped), keep a leading '/' for absolute paths.
+pub fn path_canonicalize(path: &str) -> String {
+    let is_absolute = path.starts_with('/');
+    let mut parts: Vec<&str> = Vec::new();
+    for (i, comp) in path.split('/').enumerate() {
+        if comp.is_empty() {
+            // A leading empty component marks the root; interior and
+            // trailing empties are duplicate separators.
+            if i == 0 && is_absolute {
+                parts.push("");
+            }
+            continue;
+        }
+        match comp {
+            "." => {}
+            ".." => {
+                if is_absolute && parts.len() == 1 {
+                    continue;
+                }
+                if parts.last().is_some_and(|&p| !p.is_empty()) {
+                    parts.pop();
+                }
+            }
+            _ => parts.push(comp),
+        }
     }
+    if is_absolute && parts.len() == 1 {
+        parts.push("");
+    }
+    parts.join("/")
+}
+
+/// `file_canonicalize`: realpath(3) when the path resolves, else
+/// lexical canonicalization.
+pub fn canonicalize(path: &str) -> String {
+    match fs::canonicalize(path) {
+        Ok(p) => p.to_string_lossy().into_owned(),
+        Err(_) => path_canonicalize(path),
+    }
+}
+
+/// `path_trim_slash_slashdot`: trim trailing '/' and '/.' sequences
+/// while at least two characters remain.
+fn trim_slash_slashdot(d: &mut String) {
+    loop {
+        let b = d.as_bytes();
+        let n = b.len();
+        if n < 2 {
+            break;
+        }
+        let last = b[n - 1];
+        if last == b'/' || (b[n - 2] == b'/' && last == b'.') {
+            d.truncate(n - 1);
+        } else {
+            break;
+        }
+    }
+}
+
+/// `dpkg_fsys_normalize_dir`: canonicalize, trim trailing slashes and
+/// '/.', and map a lone "/" to "" (the real root).
+pub fn normalize_dir(dir: &str) -> String {
+    let mut d = canonicalize(dir);
+    trim_slash_slashdot(&mut d);
+    if d == "/" {
+        String::new()
+    } else {
+        d
+    }
+}
+
+/// Current fsys dir: explicit --instdir/--root, else $DPKG_ROOT,
+/// else "" (real root). Normalized like `dpkg_fsys_normalize_dir`.
+fn fsys_dir(opts: &DivertOptions) -> String {
+    if let Some(d) = &opts.instdir {
+        return normalize_dir(d);
+    }
+    if let Ok(v) = std::env::var("DPKG_ROOT") {
+        if !v.is_empty() {
+            return normalize_dir(&v);
+        }
+    }
+    String::new()
+}
+
+/// `file_init`: `file->name = fsys_dir + filename` — verbatim
+/// concatenation (the filename keeps its raw spelling and leading '/').
+fn fs_path(opts: &DivertOptions, path: &str) -> String {
+    format!("{}{}", fsys_dir(opts), path)
 }
 
 /// Positional args for the action: `args` when populated (the CLI path),
@@ -431,21 +508,35 @@ fn check_filename(filename: &str) -> Result<(), String> {
     Ok(())
 }
 
-/// UTF-8 locale check (LC_ALL > LC_CTYPE > LANG) — the real tool renders
-/// '…' as “…” and "…" as «…» only in UTF-8 locales.
+/// UTF-8 locale check — `nl_langinfo(CODESET)` in the real tool.
+/// Resolved once via `locale charmap` (same env precedence as
+/// setlocale(LC_ALL,"")); falls back to inspecting the locale name
+/// when the locale tooling is unavailable.
 fn utf8_locale() -> bool {
-    // nl_langinfo(CODESET) precedence: LC_ALL > LC_CTYPE > LANG; the
-    // first set variable wins even when it is "C"/"POSIX".
-    for var in ["LC_ALL", "LC_CTYPE", "LANG"] {
-        if let Ok(v) = std::env::var(var) {
-            if v.is_empty() {
-                continue;
+    static CACHE: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *CACHE.get_or_init(|| {
+        if let Ok(out) = std::process::Command::new("locale").arg("charmap").output() {
+            if out.status.success() {
+                let cs = String::from_utf8_lossy(&out.stdout)
+                    .trim()
+                    .to_ascii_uppercase();
+                if !cs.is_empty() {
+                    return cs == "UTF-8" || cs == "UTF8";
+                }
             }
-            let l = v.to_ascii_lowercase();
-            return l.contains("utf-8") || l.contains("utf8");
         }
-    }
-    false
+        // Fallback: LC_ALL > LC_CTYPE > LANG; first set variable wins.
+        for var in ["LC_ALL", "LC_CTYPE", "LANG"] {
+            if let Ok(v) = std::env::var(var) {
+                if v.is_empty() {
+                    continue;
+                }
+                let l = v.to_ascii_lowercase();
+                return l.contains("utf-8") || l.contains("utf8");
+            }
+        }
+        false
+    })
 }
 
 /// Single-quote style: “…” in UTF-8 locales, '…' otherwise.
@@ -493,6 +584,9 @@ pub struct DivertFailure {
     pub message: String,
     pub warnings: Vec<String>,
     pub kind: FailKind,
+    /// stdout messages already emitted before the failure (the real
+    /// tool printf()s them immediately, so they survive the error).
+    pub messages: Vec<String>,
 }
 
 impl DivertFailure {
@@ -501,6 +595,7 @@ impl DivertFailure {
             message,
             warnings: Vec::new(),
             kind: FailKind::Usage,
+            messages: Vec::new(),
         }
     }
     fn error(message: String) -> Self {
@@ -508,6 +603,7 @@ impl DivertFailure {
             message,
             warnings: Vec::new(),
             kind: FailKind::Error,
+            messages: Vec::new(),
         }
     }
     fn abort(message: String) -> Self {
@@ -515,6 +611,7 @@ impl DivertFailure {
             message,
             warnings: Vec::new(),
             kind: FailKind::Abort,
+            messages: Vec::new(),
         }
     }
 }
@@ -601,16 +698,13 @@ fn command_name(c: Command) -> &'static str {
 }
 
 /// lstat wrapper: Ok(true)=exists, Ok(false)=ENOENT, Err=other errno.
+/// `cannot stat file '%s'` uses the full fsys path.
 fn stat_path(opts: &DivertOptions, path: &str) -> Result<bool, String> {
     let p = fs_path(opts, path);
     match fs::symlink_metadata(&p) {
         Ok(_) => Ok(true),
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(false),
-        Err(e) => Err(format!(
-            "cannot stat file {}: {}",
-            uq(&p.display().to_string()),
-            errno_str(&e)
-        )),
+        Err(e) => Err(format!("cannot stat file '{}': {}", p, errno_str(&e))),
     }
 }
 
@@ -623,19 +717,14 @@ fn is_dir(opts: &DivertOptions, path: &str) -> bool {
 /// `check_writable_dir`: create `<path>.dpkg-divert.tmp` next to the
 /// file to prove the directory is writable, then remove it.
 fn check_writable(opts: &DivertOptions, path: &str) -> Result<(), String> {
-    // Real creates "<fullpath>.dpkg-divert.tmp" — a sibling probe file.
     let p = fs_path(opts, path);
-    let tmp = PathBuf::from(format!("{}.dpkg-divert.tmp", p.display()));
+    let tmp = format!("{p}.dpkg-divert.tmp");
     match fs::File::create(&tmp) {
         Ok(_) => {
             let _ = fs::remove_file(&tmp);
             Ok(())
         }
-        Err(e) => Err(format!(
-            "error checking {}: {}",
-            uq(&p.display().to_string()),
-            errno_str(&e)
-        )),
+        Err(e) => Err(format!("error checking '{}': {}", p, errno_str(&e))),
     }
 }
 
@@ -656,9 +745,8 @@ fn check_rename(opts: &DivertOptions, src: &str, dst: &str) -> Result<bool, Stri
         use std::os::unix::fs::MetadataExt;
         if (sm.dev(), sm.ino()) != (dm.dev(), dm.ino()) {
             return Err(format!(
-                "rename involves overwriting {} with\n  different file {}, not allowed",
-                uq(&dp.display().to_string()),
-                uq(&sp.display().to_string())
+                "rename involves overwriting '{}' with\n  different file '{}', not allowed",
+                dp, sp
             ));
         }
     }
@@ -666,73 +754,59 @@ fn check_rename(opts: &DivertOptions, src: &str, dst: &str) -> Result<bool, Stri
 }
 
 /// `file_copy` fallback used when rename(2) fails: copy via
-/// `<dst>.dpkg-divert.tmp` then rename into place.
-fn file_copy(opts: &DivertOptions, src: &str, dst: &str) -> Result<(), String> {
-    let sp = fs_path(opts, src);
-    let dp = fs_path(opts, dst);
-    let tmp = PathBuf::from(format!("{}.dpkg-divert.tmp", dp.display()));
-    fs::copy(&sp, &tmp).map_err(|e| {
-        format!(
-            "cannot copy {} to {}: {}",
-            uq(&sp.display().to_string()),
-            uq(&tmp.display().to_string()),
-            errno_str(&e)
-        )
-    })?;
-    // preserve mode like file_copy_perms
-    if let (Ok(sm), Ok(_)) = (fs::metadata(&sp), fs::metadata(&tmp)) {
-        use std::os::unix::fs::PermissionsExt;
-        let _ = fs::set_permissions(&tmp, fs::Permissions::from_mode(sm.permissions().mode()));
+/// `<dst>.dpkg-divert.tmp` then rename into place. Operates on full
+/// `file->name` paths.
+fn file_copy(src: &str, dst: &str) -> Result<(), String> {
+    let tmp = format!("{dst}.dpkg-divert.tmp");
+    let mut input = fs::File::open(src)
+        .map_err(|e| format!("unable to open file '{}': {}", src, errno_str(&e)))?;
+    let mut output = fs::File::create(&tmp)
+        .map_err(|e| format!("unable to create file '{}': {}", tmp, errno_str(&e)))?;
+    std::io::copy(&mut input, &mut output)
+        .map_err(|e| format!("cannot copy '{}' to '{}': {}", src, tmp, errno_str(&e)))?;
+    output
+        .sync_all()
+        .map_err(|e| format!("unable to sync file '{}': {}", tmp, errno_str(&e)))?;
+    drop(output);
+    // file_copy_perms: preserve the source mode.
+    if let Ok(sm) = fs::metadata(src) {
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let _ = fs::set_permissions(&tmp, fs::Permissions::from_mode(sm.permissions().mode()));
+        }
     }
-    fs::rename(&tmp, &dp).map_err(|e| {
-        format!(
-            "cannot rename {} to {}: {}",
-            uq(&tmp.display().to_string()),
-            uq(&dp.display().to_string()),
-            errno_str(&e)
-        )
-    })?;
+    fs::rename(&tmp, dst)
+        .map_err(|e| format!("cannot rename '{}' to '{}': {}", tmp, dst, errno_str(&e)))?;
     Ok(())
 }
 
 /// `file_rename(src, dst)`: no-op when src is absent; removes src when
 /// dst already exists; otherwise rename(2) with copy fallback.
+/// Operates on full `file->name` paths.
 fn file_rename(opts: &DivertOptions, src: &str, dst: &str) -> Result<(), String> {
     let sp = fs_path(opts, src);
     let dp = fs_path(opts, dst);
-    if !sp.exists() {
-        // lstat semantics: broken symlink still "exists" for rename
-        if fs::symlink_metadata(&sp).is_err() {
-            return Ok(());
-        }
-    }
-    if dp.exists() || fs::symlink_metadata(&dp).is_ok() {
-        fs::remove_file(&sp).map_err(|e| {
-            format!(
-                "rename: remove duplicate old link {}: {}",
-                uq(&sp.display().to_string()),
-                errno_str(&e)
-            )
-        })?;
+    if fs::symlink_metadata(&sp).is_err() {
         return Ok(());
     }
-    if let Some(parent) = dp.parent() {
-        fs::create_dir_all(parent).map_err(|e| {
+    if fs::symlink_metadata(&dp).is_ok() {
+        return fs::remove_file(&sp).map_err(|e| {
             format!(
-                "cannot create directory {}: {}",
-                uq(&parent.display().to_string()),
+                "rename: remove duplicate old link '{}': {}",
+                sp,
                 errno_str(&e)
             )
-        })?;
+        });
     }
     match fs::rename(&sp, &dp) {
         Ok(()) => Ok(()),
         Err(_) => {
-            file_copy(opts, src, dst)?;
+            file_copy(&sp, &dp)?;
             fs::remove_file(&sp).map_err(|e| {
                 format!(
-                    "unable to remove copied source file {}: {}",
-                    uq(&sp.display().to_string()),
+                    "unable to remove copied source file '{}': {}",
+                    sp,
                     errno_str(&e)
                 )
             })
@@ -779,7 +853,10 @@ fn run_inner(opts: &DivertOptions) -> Result<DivertResult, DivertFailure> {
             if patterns.is_empty() {
                 patterns.push("*".into());
             }
-            for e in &db {
+            // fsys_hash_iter order: bucket of the original node, then
+            // node-creation order within the bucket.
+            for &i in &emit_order(&db) {
+                let e = &db[i];
                 let pkgname = e.package.as_deref().unwrap_or(":");
                 if patterns.iter().any(|p| {
                     glob_match(p, pkgname)
@@ -791,13 +868,10 @@ fn run_inner(opts: &DivertOptions) -> Result<DivertResult, DivertFailure> {
             }
         }
         Command::ListPackage => {
-            let file = &args[0];
+            let n = normalize_name(&args[0]);
             // The fsys node is "diverted" when the path is involved on
-            // either side of a diversion.
-            if let Some(e) = db
-                .iter()
-                .find(|e| e.original == *file || e.divert_to == *file)
-            {
+            // either side of a diversion (contest or altname).
+            if let Some(e) = db.iter().find(|e| e.original == n || e.divert_to == n) {
                 match &e.package {
                     Some(p) => result.messages.push(p.clone()),
                     None => result.messages.push("LOCAL".to_string()),
@@ -805,18 +879,35 @@ fn run_inner(opts: &DivertOptions) -> Result<DivertResult, DivertFailure> {
             }
         }
         Command::Truename => {
-            let file = &args[0];
+            let n = normalize_name(&args[0]);
+            // Only a contest diversion (original-side, active) redirects.
             let out = db
                 .iter()
-                .find(|e| e.original == *file)
+                .find(|e| is_active(e) && e.original == n)
                 .map(|e| e.divert_to.clone())
-                .unwrap_or_else(|| file.clone());
+                .unwrap_or_else(|| args[0].clone());
             result.messages.push(out);
         }
-        Command::Add => add_diversion(opts, &args[0], &db, &admindir, &mut result)?,
-        Command::Remove => remove_diversion(opts, &args[0], &db, &admindir, &mut result)?,
+        Command::Add => {
+            add_diversion(opts, &args[0], &db, &admindir, &mut result).map_err(|mut f| {
+                f.messages = std::mem::take(&mut result.messages);
+                f
+            })?
+        }
+        Command::Remove => {
+            remove_diversion(opts, &args[0], &db, &admindir, &mut result).map_err(|mut f| {
+                f.messages = std::mem::take(&mut result.messages);
+                f
+            })?
+        }
     }
     Ok(result)
+}
+
+/// Lowercase a package name the way `pkg_hash_find_set` does
+/// (`c_tolower` per byte).
+fn pkgset_name(pkg: Option<&str>) -> Option<String> {
+    pkg.map(|p| p.to_ascii_lowercase())
 }
 
 /// `diversion_add`.
@@ -827,8 +918,10 @@ fn add_diversion(
     admindir: &Path,
     result: &mut DivertResult,
 ) -> Result<(), DivertFailure> {
-    // opt_pkgname_match_any = false for add (wording only).
-    let pkgname = opts.package.as_deref();
+    // diversion_add sets opt_pkgname_match_any = false; diversion_current
+    // therefore uses the scoped (raw) package name in clash messages.
+    let pkgname_raw = opts.package.as_deref();
+    let pkgset = pkgset_name(opts.package.as_deref());
 
     // file_stat + directory refusal.
     let exists = stat_path(opts, filename).map_err(DivertFailure::error)?;
@@ -842,46 +935,61 @@ fn add_diversion(
         .unwrap_or_else(|| format!("{filename}.distrib"));
     if filename == divertto {
         return Err(DivertFailure::usage(format!(
-            "cannot divert file {} to itself",
-            uq(filename)
+            "cannot divert file '{}' to itself",
+            filename
         )));
     }
 
-    // Clobber check: fnn_from->divert || fnn_to->divert — a node is
-    // "diverted" when it participates in any diversion on either side.
-    let involved = |path: &str| {
-        db.iter()
-            .find(|e| e.original == path || e.divert_to == path)
-    };
-    let from_hit = involved(filename);
-    let to_hit = involved(&divertto);
+    // Nodes are looked up by normalized name; fsys node names are what
+    // the database stores.
+    let n_from = normalize_name(filename);
+    let n_to = normalize_name(&divertto);
 
-    if from_hit.is_some() || to_hit.is_some() {
+    // Clobber check: fnn_from->divert || fnn_to->divert — a node carries
+    // a diversion pointer when involved on either side of any entry.
+    let involved = |n: &str| db.iter().any(|e| e.original == n || e.divert_to == n);
+    let from_hit = involved(&n_from);
+    let to_hit = involved(&n_to);
+
+    if from_hit || to_hit {
         // "Leaving" iff the exact reciprocal diversion already exists.
+        // The C code strcmp()s the *node* names against the raw argv
+        // strings, so non-normalized spellings never match.
         if let Some(e) = db.iter().find(|e| {
-            e.original == filename && e.divert_to == divertto && e.package == opts.package
+            is_active(e) && e.original == filename && e.divert_to == divertto && e.package == pkgset
         }) {
             say(result, opts, format!("Leaving {}", uq(&e.describe())));
             return Ok(());
         }
         // clash: prefer the diversion involving `filename`.
-        let culprit = from_hit.or(to_hit).unwrap();
-        let current = describe_scoped(pkgname, filename, Some(&divertto));
+        let culprit = db
+            .iter()
+            .find(|e| e.original == n_from || e.divert_to == n_from)
+            .or_else(|| {
+                db.iter()
+                    .find(|e| e.original == n_to || e.divert_to == n_to)
+            })
+            .unwrap();
+        let current = describe_scoped(pkgname_raw, filename, Some(&divertto));
         return Err(DivertFailure::error(format!(
-            "{} clashes with {}",
-            uq(&current),
-            uq(&culprit.describe())
+            "'{}' clashes with '{}'",
+            current,
+            culprit.describe()
         )));
     }
 
+    // The stored entry uses normalized node names and the lowercased
+    // pkgset name.
     let entry = Diversion {
-        divert_to: divertto.clone(),
-        original: filename.to_string(),
-        package: opts.package.clone(),
+        divert_to: n_to,
+        original: n_from,
+        package: pkgset,
     };
     say(result, opts, format!("Adding {}", uq(&entry.describe())));
 
     // Real order: "Adding" → check_rename → divertdb_write → file_rename.
+    // diversion_is_owned_by_self / diversion_is_essential need the
+    // package status DB; without it both are false.
     let mut do_rename = false;
     if effective_rename(opts) {
         do_rename = check_rename(opts, filename, &divertto).map_err(DivertFailure::error)?;
@@ -906,39 +1014,44 @@ fn remove_diversion(
     result: &mut DivertResult,
 ) -> Result<(), DivertFailure> {
     let match_any = opts.match_any;
-    let pkgname = opts.package.as_deref();
-    let current = || diversion_current(match_any, pkgname, filename, opts.divert_to.as_deref());
+    let pkgname_raw = opts.package.as_deref();
+    let pkgset = pkgset_name(opts.package.as_deref());
+    let current = || diversion_current(match_any, pkgname_raw, filename, opts.divert_to.as_deref());
 
-    // Only a diversion where `filename` is the *original* counts —
-    // being merely a divert-to target gives "No diversion".
-    let Some(idx) = db.iter().position(|e| e.original == filename) else {
+    // Only a contest diversion where `filename` is the *original* node
+    // counts — being merely a divert-to target gives "No diversion".
+    let n = normalize_name(filename);
+    let Some(idx) = db.iter().position(|e| is_active(e) && e.original == n) else {
         say(
             result,
             opts,
-            format!("No diversion {}, none removed.", uq(&current())),
+            format!("No diversion {}, none removed.", dq(&current())),
         );
         return Ok(());
     };
     let e = db[idx].clone();
 
-    // divert-to mismatch is reported before package mismatch.
+    // divert-to mismatch is reported before package mismatch; the raw
+    // --divert string is strcmp()ed against the normalized node name.
     if let Some(dt) = &opts.divert_to {
         if *dt != e.divert_to {
             return Err(DivertFailure::error(format!(
-                "mismatch on divert-to\n  when removing {}\n  found {}",
-                uq(&current()),
-                uq(&e.describe())
+                "mismatch on divert-to\n  when removing '{}'\n  found '{}'",
+                current(),
+                e.describe()
             )));
         }
     }
-    if !match_any && e.package != opts.package {
+    if !match_any && e.package != pkgset {
         return Err(DivertFailure::error(format!(
-            "mismatch on package\n  when removing {}\n  found {}",
-            uq(&current()),
-            uq(&e.describe())
+            "mismatch on package\n  when removing '{}'\n  found '{}'",
+            current(),
+            e.describe()
         )));
     }
 
+    // diversion_is_shared needs the package status DB; without it the
+    // diversion is never shared.
     say(result, opts, format!("Removing {}", uq(&e.describe())));
 
     // Real order on remove: check_rename → file_rename → divertdb_write.
