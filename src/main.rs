@@ -63,8 +63,14 @@ fn main() -> ExitCode {
             "--list" => o.command = Command::List,
             "--listpackage" => o.command = Command::ListPackage,
             "--truename" => o.command = Command::Truename,
-            "--package" => o.package = Some(take_val(&mut i)),
-            "--local" => o.local = true,
+            "--package" => {
+                o.package = Some(take_val(&mut i));
+                o.match_any = false;
+            }
+            "--local" => {
+                o.package = None;
+                o.match_any = false;
+            }
             "--divert" => o.divert_to = Some(take_val(&mut i)),
             "--rename" => {
                 o.rename = true;
@@ -75,13 +81,13 @@ fn main() -> ExitCode {
                 o.rename = false;
             }
             "--admindir" => o.admindir = PathBuf::from(take_val(&mut i)),
-            "--instdir" => o.instdir = Some(PathBuf::from(take_val(&mut i))),
+            "--instdir" => o.instdir = Some(take_val(&mut i)),
             "--root" => {
                 // --root resets the admin dir to <root>/var/lib/dpkg at the
                 // point it is parsed (real parse-order semantics).
                 let r = PathBuf::from(take_val(&mut i));
                 o.admindir = r.join("var/lib/dpkg");
-                o.root = Some(r);
+                o.instdir = Some(r.to_string_lossy().into_owned());
             }
             "--test" => o.test = true,
             "--quiet" => o.quiet = true,
@@ -94,8 +100,7 @@ fn main() -> ExitCode {
                     o.file = a.to_string();
                     file_set = true;
                 } else {
-                    eprintln!("dpkg-divert: too many file arguments");
-                    usage();
+                    o.args.push(a.to_string());
                 }
             }
         }

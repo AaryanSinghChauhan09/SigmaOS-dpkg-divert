@@ -9,7 +9,7 @@ fn sandbox(tag: &str) -> (PathBuf, DivertOptions) {
     fs::create_dir_all(dir.join("inst")).unwrap();
     let o = DivertOptions {
         admindir: dir.join("adm"),
-        instdir: Some(dir.join("inst")),
+        instdir: Some(dir.join("inst").to_string_lossy().into_owned()),
         no_rename: true, // silence the default-change warning in tests
         ..Default::default()
     };
@@ -22,7 +22,9 @@ fn arrange_empty_db_act_add_list_assert_roundtrip() {
     o.command = Command::Add;
     o.file = "/etc/foo.conf".into();
     let r = run(&o).unwrap();
-    assert!(r.messages[0].contains("Adding “local diversion of /etc/foo.conf"));
+    // Quote style is locale-dependent (“…” UTF-8, '…' otherwise).
+    assert!(r.messages[0].contains("Adding"));
+    assert!(r.messages[0].contains("local diversion of /etc/foo.conf"));
 
     let db = load_db(&o.admindir).unwrap();
     assert_eq!(db.len(), 1);
@@ -54,8 +56,9 @@ fn arrange_diversion_act_remove_assert_db_update() {
     let db = load_db(&o.admindir).unwrap();
     assert_eq!(db[0].package.as_deref(), Some("pkg1"));
 
-    // Wrong scope remove → mismatch error.
+    // Wrong scope remove → mismatch error (package implies scoped match).
     o.command = Command::Remove;
+    o.match_any = false;
     o.package = Some("other".into());
     let err = run(&o).unwrap_err();
     assert!(err.message.contains("mismatch on package"));
@@ -63,7 +66,8 @@ fn arrange_diversion_act_remove_assert_db_update() {
     // Correct scope remove.
     o.package = Some("pkg1".into());
     let r = run(&o).unwrap();
-    assert!(r.messages[0].contains("Removing “diversion of /etc/x"));
+    assert!(r.messages[0].contains("Removing"));
+    assert!(r.messages[0].contains("diversion of /etc/x"));
     assert!(load_db(&o.admindir).unwrap().is_empty());
     let _ = fs::remove_dir_all(&dir);
 }
