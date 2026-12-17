@@ -34,3 +34,7 @@ cargo fmt --check
   deref in diversion_describe); we report a clean clash error instead.
   Package-status checks (Essential/owned-by-self/shared) are not
   implemented — they need the dpkg status DB.
+
+## Repository Skill
+
+- Read `.agents/skills/sigmaos-dpkg-divert-maintenance/SKILL.md` before changing code, tests, manifests, or documentation.
