@@ -5,6 +5,9 @@
 //! actions, parse-order --instdir/--root admin-dir resets, and the
 //! real error/warning/exit-code surface.
 
+#![forbid(unsafe_code)]
+#![deny(clippy::all)]
+
 use sigmaos_dpkg_divert::{canonicalize, dq, normalize_dir, run, Command, DivertOptions, FailKind};
 use std::path::PathBuf;
 use std::process::ExitCode;
