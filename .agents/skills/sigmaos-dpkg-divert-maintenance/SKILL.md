@@ -1,6 +1,6 @@
 ---
 name: sigmaos-dpkg-divert-maintenance
-description: Maintain SigmaOS-dpkg-divert (system): dpkg-divert-compatible binary control file generator
+description: "Maintain SigmaOS-dpkg-divert (system): dpkg-divert-compatible binary control file generator"
 ---
 
 # SigmaOS-dpkg-divert Maintenance & Parity Skill
