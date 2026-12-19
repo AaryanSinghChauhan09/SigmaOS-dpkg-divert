@@ -1,9 +1,9 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! dpkg-divert CLI — SigmaOS implementation.
 //!
-//! Faithful port of the real `dpkg_options_parse` + `divert_main`
-//! dispatch: option table order, `--opt=value` matching, conflicting
-//! actions, parse-order --instdir/--root admin-dir resets, and the
-//! real error/warning/exit-code surface.
+//! Implements `dpkg_options_parse` + `divert_main` dispatch: option table
+//! order, `--opt=value` matching, conflicting actions, parse-order
+//! --instdir/--root admin-dir resets, and structured error/warning/exit codes.
 
 #![forbid(unsafe_code)]
 #![deny(clippy::all)]
