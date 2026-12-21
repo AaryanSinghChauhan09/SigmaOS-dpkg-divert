@@ -19,18 +19,18 @@ Use this skill whenever modifying `SigmaOS-dpkg-divert` code, tests, manifests, 
 | **Category** | Package Management |
 | **Language** | rust |
 | **License** | GPL-3.0-or-later |
-| **Tier** | Not recorded |
+| **Tier** | Tier 2 |
 | **Provides** | "dpkg-divert", "sigmaos-dpkg-divert" |
 | **Depends on** | None declared |
 
 ## 2. Current Status
 
-- **Working State:** Not recorded
-- **Maturity:** Not recorded
-- **Test Evidence:** Not recorded
-- **Next Milestone:** Not recorded
-- **CI Workflows:** Not recorded
-- **Git State:** Not recorded
+- **Working State:** Faithful port of dpkg-divert 1.22.6 database tool
+- **Maturity:** Production-ready for supported option surface
+- **Test Evidence:** 6 cargo tests + 85-case differential harness vs real dpkg-divert 1.22.6
+- **Next Milestone:** Track upstream dpkg changes; extend coverage if new options land
+- **CI Workflows:** .github/workflows/ci.yml
+- **Git State:** `main` @ c8be464 clean, pushed
 
 ## 3. Rules & Guidelines
 
