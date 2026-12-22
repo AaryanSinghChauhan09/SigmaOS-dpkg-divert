@@ -15,7 +15,7 @@
 
 ## Contract
 
-- Provides:  dpkg-divert  sigmaos-dpkg-divert
+- Provides:  `dpkg-divert`, `sigmaos-dpkg-divert`
 - Depends on:  
 - Interconnect hook: `tools-sigmaos.sh`
 
