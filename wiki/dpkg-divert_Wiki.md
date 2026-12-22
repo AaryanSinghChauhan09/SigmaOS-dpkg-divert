@@ -6,7 +6,7 @@ dpkg-divert-compatible binary control file generator
 
 SigmaOS-dpkg-divert is a SigmaOS component. **Language:** rust · **Tier:** 2 · **Stability:** beta
 
-**Provides:** `dpkg-divert` `sigmaos-dpkg-divert`
+**Provides:** `dpkg-divert`, `sigmaos-dpkg-divert`
 
 **Depends on:** (none)
 
