@@ -1,0 +1,1 @@
+**SigmaOS-dpkg-divert** · [Repository](https://github.com/AaryanSinghChauhan09/SigmaOS-dpkg-divert) · [Issues](https://github.com/AaryanSinghChauhan09/SigmaOS-dpkg-divert/issues) · [SigmaOS Wiki](https://github.com/AaryanSinghChauhan09/SigmaOS/wiki)

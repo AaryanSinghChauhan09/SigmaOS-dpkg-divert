@@ -1,34 +1,70 @@
 # SigmaOS-dpkg-divert
 
-`dpkg-divert`-compatible file diversion manager for SigmaOS (`#![forbid(unsafe_code)]`, `#![deny(clippy::all)]`, `GPL-3.0-or-later`).
+dpkg-divert-compatible binary control file generator
 
-## Capabilities
+**Status:** Implemented · stability `beta` · rust · GPL-3.0-or-later
 
-- Manages package file diversions (`--add`, `--remove`, `--list`, `--listpackage`, `--truename`) with `--local` and `--package` ownership tracking.
-- Supports `--admindir`, `--instdir`, `--root`, `--divert`, and `--rename`/`--no-rename` semantics with atomic database updates.
+## Component Contract
+
+- **Provides:** `dpkg-divert`, `sigmaos-dpkg-divert`
+- **Depends on:** none declared
+- **Test evidence:** `cargo test; tests/build-deb.sh PASS`
+- **Next milestone:** KnownFacts dep simplification, build profiles (DEB_BUILD_PROFILES), get_control custom fields
+
+## Overview
+
+> `dpkg-divert`-compatible binary control file generator
+
+Generates and manages the dpkg diversion database entries that redirect a
+file path to a diverted location during package install/remove — the same
+mechanism real `dpkg-divert` uses for conffile and path diversion.
+
+## Details
+
+- **Kind:** binary + library (`sigmaos-dpkg-divert`)
+- **Language:** Rust
+- **Maturity:** Implemented — `cargo test`; `tests/build-deb.sh` PASS
+- **License:** GPL-3.0-or-later
+
+## Build & Test
+
+```sh
+cargo build --release
+cargo test
+cargo clippy -- -D warnings
+cargo fmt --check
+tests/build-deb.sh
+```
 
 ## Usage
 
 ```sh
-dpkg-divert [--local | --package PKG] [--divert PATH] [--add|--remove|--list] <file>
+sigmaos-dpkg-divert --add --divert <path> --rename <package> <file>
+sigmaos-dpkg-divert --list [--quiet]
+sigmaos-dpkg-divert --remove [--rename] <file>
+sigmaos-dpkg-divert --test <file>
 ```
 
-## Verification
+Supported options mirror dpkg-divert: `--add`/`--remove`, `--list`,
+`--test`, `--divert`, `--rename`, `--local`, `--no-rename`, `--quiet`,
+`--package`, `--admindir`, `--instdir`, `--root`, `--truename`,
+`--listpackage`.
 
-- `cargo fmt --all -- --check`
-- `cargo clippy --all-targets --all-features -- -D warnings`
-- `cargo test --offline`
+## What's next
 
-## Roadmap
+KnownFacts dependency simplification, build profiles
+(`DEB_BUILD_PROFILES`), and `get_control` custom fields — see
+`COMPONENT.toml`.
 
-- Wire `dpkg-divert` checks into `SigmaOS-pkgs/debian/` maintainer-script QA and `SigmaOS-lintian` rules.
+## See Also
 
-## Debian-track readiness
+- [SigmaOS-ucf](https://github.com/AaryanSinghChauhan09/SigmaOS-ucf) —
+  conffile manager that is divert-aware
+- [SigmaOS-dpkg-query](https://github.com/AaryanSinghChauhan09/SigmaOS-dpkg-query)
 
-Ships as a `sigmaos-*` `.deb` in the `trixie-sigmaos` apt overlay
-(`scripts/build-deb.sh`, `deb-lintian` CI gate). Open release gates —
-signed publish via `SigmaOS-pkgs-deb`, HTTPS hosting via
-`SIGMAOS_DEB_REPO_URL`, installed-system `apt install` +
-piuparts/autopkgtest verification — are tracked in `STATUS.md`
-"Debian-track readiness". Fleet release checklist: SigmaOS-meta
-`STATUS.md` "Debian-edition readiness".
+## Links
+
+- [Repository](https://github.com/AaryanSinghChauhan09/SigmaOS-dpkg-divert)
+- [README](../README.md) · [AGENTS](../AGENTS.md) · [COMPONENT.toml](../COMPONENT.toml)
+- [SigmaOS Fleet Registry](https://github.com/AaryanSinghChauhan09/SigmaOS)
+- [SigmaOS Documentation](https://github.com/AaryanSinghChauhan09/SigmaOS/wiki)
