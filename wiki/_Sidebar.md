@@ -1,6 +1,7 @@
 ## SigmaOS-dpkg-divert
 
 - [Home](Home.md)
+- [Development-Plan](Development-Plan.md) — SigmaOS-dpkg-divert — Development Plan
 - [dpkg-divert_Wiki](dpkg-divert_Wiki.md) — SigmaOS-dpkg-divert Component Wiki
 - [Regression-matrix](Regression-matrix.md) — SigmaOS-SigmaOS-dpkg-divert — Regression Matrix
 - [SIGMAOS-DPKG-DIVERT_Wiki](SIGMAOS-DPKG-DIVERT_Wiki.md) — SigmaOS-SigmaOS-dpkg-divert Component Wiki
